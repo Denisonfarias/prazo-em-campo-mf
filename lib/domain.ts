@@ -202,7 +202,7 @@ const intro =
         ? `Falta menos de uma hora para o fim do prazo de realização do serviço (cerca de ${minuteLabel}).`
         : minutes <= 120
           ? "Falta cerca de uma hora para o fim do prazo de realização do serviço."
-          : "Falta cerca de duas horas para o fim do prazo de realização do serviço.";
+          : "Falta cerca de duas horas para o fim do prazo de realização do serviço. ";
 
   return [
     intro,
