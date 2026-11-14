@@ -195,12 +195,14 @@ export function buildMessage(service: Service, now: number): string {
   const remaining = new Date(service.prazoIso).getTime() - now;
   const minutes = Math.max(1, Math.round(Math.abs(remaining) / 60000));
   const minuteLabel = minutes === 1 ? "1 minuto" : `${minutes} minutos`;
-  const intro =
+const intro =
     remaining <= 0
       ? "O prazo de realização deste serviço já encerrou."
-      : minutes >= 50
-        ? "Falta cerca de uma hora para o fim do prazo de realização do serviço."
-        : `Falta menos de uma hora para o fim do prazo de realização do serviço (cerca de ${minuteLabel}).`;
+      : minutes <= 60
+        ? `Falta menos de uma hora para o fim do prazo de realização do serviço (cerca de ${minuteLabel}).`
+        : minutes <= 120
+          ? "Falta cerca de uma hora para o fim do prazo de realização do serviço."
+          : "Falta cerca de duas horas para o fim do prazo de realização do serviço.";
 
   return [
     intro,
