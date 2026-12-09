@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Copy, MessageCircle } from "lucide-react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { Copy, MapPin, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -39,15 +39,16 @@ export function SendAllDialog({
   onSent: (key: string) => void;
 }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const origin = useBrowserOrigin();
   const rows = useMemo(
     () =>
       open
         ? groupPendingServices(services, phones, now).map((group) => ({
             group,
-            message: buildConsolidatedMessage(group.nome, group.services, now),
+            message: buildConsolidatedMessage(group.nome, group.services, now, origin || undefined),
           }))
         : [],
-    [now, open, phones, services],
+    [now, open, origin, phones, services],
   );
 
   async function copyMessage(key: string, text: string) {
@@ -69,7 +70,8 @@ export function SendAllDialog({
           <DialogTitle>Enviar serviços em aberto</DialogTitle>
           <DialogDescription>
             Cada responsável recebe uma mensagem com todos os serviços em aberto, do mais urgente
-            ao mais folgado. O nome do cliente fica de fora.
+            ao mais folgado. O nome do cliente fica de fora. Quando há localização, a mensagem
+            inclui um link com todos os pontos no mapa.
           </DialogDescription>
         </DialogHeader>
 
@@ -114,6 +116,20 @@ export function SendAllDialog({
                       <MessageCircle data-icon="inline-start" />
                       Enviar
                     </Button>
+                    {message.mapUrl ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Ver no mapa os serviços de ${group.nome}`}
+                        onClick={() => {
+                          window.open(message.mapUrl ?? "", "_blank", "noopener,noreferrer");
+                        }}
+                      >
+                        <MapPin data-icon="inline-start" />
+                        Ver no mapa
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       size="sm"
@@ -139,4 +155,20 @@ export function SendAllDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function useBrowserOrigin(): string {
+  return useSyncExternalStore(subscribeOrigin, getOrigin, getServerOrigin);
+}
+
+function subscribeOrigin() {
+  return () => {};
+}
+
+function getOrigin(): string {
+  return window.location.origin;
+}
+
+function getServerOrigin(): string {
+  return "";
 }
