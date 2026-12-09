@@ -6,6 +6,7 @@ import {
   matchAgent,
   normalizeName,
 } from "@/lib/domain";
+import { buildMapUrl, collectMapPoints } from "@/lib/map-link";
 import type { PhoneEntry, Service } from "@/lib/types";
 import { isOpenWork } from "@/lib/workflow";
 
@@ -115,14 +116,18 @@ export function buildConsolidatedMessage(
   nome: string,
   services: Service[],
   now: number,
-): { text: string } {
+  origin?: string,
+): { text: string; mapUrl: string | null } {
   const ordered = [...services].sort(byDeadline);
   const total = ordered.length;
-  const lines = [greeting(nome, total), ""];
+  const mapUrl = origin ? buildMapUrl(origin, collectMapPoints(ordered)) : null;
+  const lines = [greeting(nome, total)];
+  if (mapUrl) lines.push("", `Ver todos no mapa: ${mapUrl}`);
+  lines.push("");
   ordered.forEach((service, index) => {
     lines.push(serviceBlock(service, index + 1, total, now));
     lines.push("");
   });
   lines.push(CLOSING);
-  return { text: lines.join("\n").trim() };
+  return { text: lines.join("\n").trim(), mapUrl };
 }

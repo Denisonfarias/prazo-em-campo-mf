@@ -3,7 +3,10 @@ import test from "node:test";
 
 import { buildConsolidatedMessage, groupPendingServices, pendingSummary } from "@/lib/bulk-whatsapp";
 import { mapsLink, prazoFromParts, whatsappLink } from "@/lib/domain";
+import { decodeMapSearchParams } from "@/lib/map-link";
 import type { PhoneEntry, Service } from "@/lib/types";
+
+const MAP_ORIGIN = "https://servicos-em-campo.vercel.app";
 
 const NOW = Date.parse(prazoFromParts(2026, 10, 31, 12, 0, 0)!);
 
@@ -153,4 +156,57 @@ test("cada serviço usa o bloco aprovado, com numeração N/total e o link longo
   assert.doesNotMatch(text, /Parte \d+ de/);
   assert.doesNotMatch(text, /NAO PODE APARECER/);
   assert.doesNotMatch(text, /maps\.google\.com\/\?q=/);
+});
+
+test("a saudação ganha o link do mapa e os blocos aprovados continuam iguais", () => {
+  const services = [
+    service("200", { prazoIso: prazoFromParts(2026, 11, 2, 9, 0, 0)!, endereco: "Rua B", cliente: "MARIA SECRETA" }),
+    service("100", { prazoIso: prazoFromParts(2026, 10, 31, 10, 0, 0)!, endereco: "Rua A", lat: null, lng: null }),
+  ];
+  const plain = buildConsolidatedMessage("Jorge José Henrique", services, NOW).text;
+  const message = buildConsolidatedMessage("Jorge José Henrique", services, NOW, MAP_ORIGIN);
+  const body = plain.slice(plain.indexOf("\n\n") + 2);
+
+  assert.equal(message.mapUrl?.startsWith(`${MAP_ORIGIN}/mapa?v=1&d=`), true);
+  assert.ok(message.text.endsWith(body));
+  assert.match(message.text, /1\/2 · Código TdC: 100/);
+  assert.match(message.text, /2\/2 · Código TdC: 200/);
+  const lines = message.text.split("\n");
+  assert.match(lines[0] ?? "", /^Olá, Jorge José Henrique\. Seguem 2 serviços em aberto/);
+  assert.equal(lines[1], "");
+  assert.equal(lines[2], `Ver todos no mapa: ${message.mapUrl}`);
+  assert.equal(lines[3], "");
+  assert.match(lines[4] ?? "", /^1\/2 · Código TdC: 100/);
+
+  const decoded = decodeMapSearchParams(new URL(message.mapUrl!).searchParams);
+  assert.equal(decoded.ok, true);
+  if (decoded.ok) {
+    assert.deepEqual(
+      decoded.points.map((item) => item.ordem),
+      [2],
+    );
+    assert.equal(decoded.points[0]?.codigoTdc, "200");
+    assert.equal(JSON.stringify(decoded.points).includes("MARIA"), false);
+    assert.equal(JSON.stringify(decoded.points).includes("5585999990000"), false);
+  }
+  assert.doesNotMatch(message.text, /MARIA SECRETA/);
+});
+
+test("sem coordenada não entra a linha do mapa, e origem inválida também não", () => {
+  const services = [service("100", { lat: null, lng: null })];
+  const plain = buildConsolidatedMessage("Jorge José Henrique", services, NOW);
+  const located = buildConsolidatedMessage("Jorge José Henrique", services, NOW, MAP_ORIGIN);
+  const hostile = buildConsolidatedMessage(
+    "Jorge José Henrique",
+    [service("100")],
+    NOW,
+    "javascript:alert(1)",
+  );
+
+  assert.equal(located.mapUrl, null);
+  assert.equal(located.text, plain.text);
+  assert.doesNotMatch(located.text, /Ver todos no mapa/);
+  assert.equal(hostile.mapUrl, null);
+  assert.doesNotMatch(hostile.text, /javascript/);
+  assert.doesNotMatch(hostile.text, /Ver todos no mapa/);
 });

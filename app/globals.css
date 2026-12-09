@@ -128,3 +128,30 @@
     @apply font-sans;
   }
 }
+
+.leaflet-container {
+  z-index: 0;
+  height: 100%;
+  width: 100%;
+  font-family: inherit;
+  background: #d6d3d1;
+}
+
+.leaflet-container img {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-marker-icon.service-pin {
+  background: transparent;
+  border: none;
+}
+
+.service-popup .leaflet-popup-content {
+  margin: 10px 12px;
+  line-height: 1.35;
+}
+
+.service-popup .leaflet-popup-content p {
+  margin: 0;
+}
