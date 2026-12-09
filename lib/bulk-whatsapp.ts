@@ -1,0 +1,128 @@
+import { TIMEZONE } from "@/lib/config";
+import {
+  formatPrazo,
+  formatRemaining,
+  mapsLink,
+  matchAgent,
+  normalizeName,
+} from "@/lib/domain";
+import type { PhoneEntry, Service } from "@/lib/types";
+import { isOpenWork } from "@/lib/workflow";
+
+export type PendingGroup = {
+  key: string;
+  nome: string;
+  phone: string | null;
+  services: Service[];
+  total: number;
+  vencidos: number;
+  vencemHoje: number;
+};
+
+const dayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function saoPauloDay(value: number | string): string {
+  return dayFormatter.format(new Date(value));
+}
+
+function byDeadline(a: Service, b: Service): number {
+  return Date.parse(a.prazoIso) - Date.parse(b.prazoIso);
+}
+
+export function groupPendingServices(
+  services: Service[],
+  phones: PhoneEntry[],
+  now: number,
+): PendingGroup[] {
+  const buckets = new Map<string, { nome: string; phone: string | null; services: Service[] }>();
+
+  for (const service of services) {
+    if (!isOpenWork(service)) continue;
+    const agent = matchAgent(service.chefe, phones);
+    const phone = agent?.telefone ?? null;
+    const nome = (agent?.nome || service.chefe).trim() || "Não informado";
+    const key = phone ? `tel:${phone}` : `nome:${normalizeName(nome) || "sem-nome"}`;
+    const current = buckets.get(key);
+    if (current) current.services.push(service);
+    else buckets.set(key, { nome, phone, services: [service] });
+  }
+
+  const today = saoPauloDay(now);
+  const groups: PendingGroup[] = [];
+  for (const [key, bucket] of buckets) {
+    const ordered = [...bucket.services].sort(byDeadline);
+    let vencidos = 0;
+    let vencemHoje = 0;
+    for (const service of ordered) {
+      if (Date.parse(service.prazoIso) <= now) vencidos += 1;
+      else if (saoPauloDay(service.prazoIso) === today) vencemHoje += 1;
+    }
+    groups.push({
+      key,
+      nome: bucket.nome,
+      phone: bucket.phone,
+      services: ordered,
+      total: ordered.length,
+      vencidos,
+      vencemHoje,
+    });
+  }
+
+  groups.sort((a, b) => {
+    const delta = byDeadline(a.services[0]!, b.services[0]!);
+    if (delta !== 0) return delta;
+    return a.nome.localeCompare(b.nome, "pt-BR");
+  });
+  return groups;
+}
+
+export function pendingSummary(group: Pick<PendingGroup, "total" | "vencidos" | "vencemHoje">): string {
+  const parts = [group.total === 1 ? "1 em aberto" : `${group.total} em aberto`];
+  if (group.vencidos === 1) parts.push("1 vencido");
+  else if (group.vencidos > 1) parts.push(`${group.vencidos} vencidos`);
+  if (group.vencemHoje === 1) parts.push("1 vence hoje");
+  else if (group.vencemHoje > 1) parts.push(`${group.vencemHoje} vencem hoje`);
+  return parts.join(" · ");
+}
+
+function greeting(nome: string, count: number): string {
+  const quantidade = count === 1 ? "1 serviço em aberto" : `${count} serviços em aberto`;
+  const verb = count === 1 ? "Segue" : "Seguem";
+  if (!nome.trim() || normalizeName(nome) === "nao informado") {
+    return `Olá. ${verb} ${quantidade} sem responsável informado, do mais urgente ao mais folgado.`;
+  }
+  return `Olá, ${nome}. ${verb} ${quantidade} no seu nome, do mais urgente ao mais folgado.`;
+}
+
+const CLOSING = "Confira cada serviço e avise quando concluir. Obrigado.";
+
+function serviceBlock(service: Service, index: number, total: number, now: number): string {
+  return [
+    `${index}/${total} · Código TdC: ${service.codigoTdc}`,
+    `Endereço: ${service.endereco || "não informado"}`,
+    `Prazo ANS legal: ${formatPrazo(service.prazoIso)}`,
+    `Situação: ${formatRemaining(service.prazoIso, now)}`,
+    `Localização: ${mapsLink(service)}`,
+  ].join("\n");
+}
+
+export function buildConsolidatedMessage(
+  nome: string,
+  services: Service[],
+  now: number,
+): { text: string } {
+  const ordered = [...services].sort(byDeadline);
+  const total = ordered.length;
+  const lines = [greeting(nome, total), ""];
+  ordered.forEach((service, index) => {
+    lines.push(serviceBlock(service, index + 1, total, now));
+    lines.push("");
+  });
+  lines.push(CLOSING);
+  return { text: lines.join("\n").trim() };
+}

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SendAllDialog } from "@/components/send-all-dialog";
 import { SettingsDialog, type SettingsView } from "@/components/settings-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -176,6 +177,8 @@ export function Dashboard() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("todos");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sendAllOpen, setSendAllOpen] = useState(false);
+  const [sentBulkKeys, setSentBulkKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [preview, setPreview] = useState<Service | null>(null);
   const [settingsSession, setSettingsSession] = useState(0);
   const now = useNow();
@@ -494,13 +497,11 @@ export function Dashboard() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => {
-                  setSettingsSession((value) => value + 1);
-                  setSettingsOpen(true);
-                }}
+                className="h-auto min-w-0 max-w-full whitespace-normal py-1.5 text-left leading-snug"
+                onClick={() => setSendAllOpen(true)}
               >
                 <MessageCircle data-icon="inline-start" />
-                WhatsApp
+                Enviar todos os serviços (WhatsApp)
               </Button>
             </div>
           </div>
@@ -765,6 +766,18 @@ export function Dashboard() {
                   Linhas TdC.
                 </p>
               )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-fit"
+                onClick={() => {
+                  setSettingsSession((value) => value + 1);
+                  setSettingsOpen(true);
+                }}
+              >
+                Configurar envio automático
+              </Button>
               {counts.aberto && counts.semTelefone ? (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
                   Sem o telefone do responsável na planilha, o WhatsApp não tem para quem abrir.
@@ -1057,6 +1070,23 @@ export function Dashboard() {
           )}
         </section>
       </main>
+
+      <SendAllDialog
+        open={sendAllOpen}
+        onOpenChange={setSendAllOpen}
+        services={services}
+        phones={phones}
+        now={now}
+        sentKeys={sentBulkKeys}
+        onSent={(key) => {
+          setSentBulkKeys((current) => {
+            if (current.has(key)) return current;
+            const next = new Set(current);
+            next.add(key);
+            return next;
+          });
+        }}
+      />
 
       <SettingsDialog
         key={settingsSession}

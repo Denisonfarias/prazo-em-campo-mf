@@ -109,7 +109,8 @@ test("lê csv de serviços separado por ponto e vírgula", () => {
   assert.equal(services[0]?.lng, -39.31);
   assert.match(mapsLink(services[0]!), /destination=-7\.23,-39\.31/);
   const message = buildMessage(services[0]!, Date.parse(PRAZO) - 55 * 60 * 1000);
-  assert.match(message, /cerca de uma hora/);
+  assert.match(message, /Falta menos de uma hora/);
+  assert.match(message, /cerca de 55 minutos/);
   assert.doesNotMatch(message, /MARIA DA SILVA/);
   assert.doesNotMatch(message, /Cliente:/);
   assert.match(message, /ST RIACHO SECO/);
