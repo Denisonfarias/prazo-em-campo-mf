@@ -11,8 +11,9 @@ import type { PhoneEntry, Service } from "@/lib/types";
 import { isOpenWork } from "@/lib/workflow";
 
 /**
- * Practical ceiling for a wa.me URL on mobile browsers. The text is
- * percent-encoded, so the raw message has to stay shorter than this.
+ * Ceiling for one wa.me URL on mobile browsers, after percent-encoding.
+ * A longer list is split into several messages. A service is never cut in half
+ * and never dropped; if one service alone exceeds the ceiling, that part stays whole.
  */
 export const WHATSAPP_URL_MAX_LENGTH = 1900;
 
@@ -106,9 +107,17 @@ function greeting(nome: string, count: number): string {
   return `Olá, ${nome}. ${verb} ${quantidade} no seu nome, do mais urgente ao mais folgado.`;
 }
 
-function serviceBlock(service: Service, index: number, now: number): string {
+const CLOSING = "Confira cada serviço e avise quando concluir. Obrigado.";
+
+export type MessagePart = {
+  index: number;
+  total: number;
+  text: string;
+};
+
+function serviceBlock(service: Service, index: number, total: number, now: number): string {
   return [
-    `${index}. Código TdC: ${service.codigoTdc}`,
+    `${index}/${total} · Código TdC: ${service.codigoTdc}`,
     `Endereço: ${service.endereco || "não informado"}`,
     `Prazo ANS legal: ${formatPrazo(service.prazoIso)}`,
     `Situação: ${formatRemaining(service.prazoIso, now)}`,
@@ -116,23 +125,39 @@ function serviceBlock(service: Service, index: number, now: number): string {
   ].join("\n");
 }
 
-function renderMessage(nome: string, services: Service[], now: number, omitted: number): string {
-  const count = services.length + omitted;
-  const lines = [greeting(nome, count), ""];
-  services.forEach((service, index) => {
-    lines.push(serviceBlock(service, index + 1, now));
-    lines.push("");
-  });
-  if (omitted > 0) {
-    lines.push(
-      omitted === 1
-        ? "Mais 1 serviço em aberto não coube nesta mensagem. Ele continua no painel Prazo em Campo."
-        : `Mais ${omitted} serviços em aberto não couberam nesta mensagem. Eles continuam no painel Prazo em Campo.`,
-    );
+function renderPart(
+  nome: string,
+  blocks: string[],
+  partIndex: number,
+  partTotal: number,
+  includeClosing: boolean,
+  serviceCount: number,
+): string {
+  const lines: string[] = [];
+  if (partTotal > 1) lines.push(`Parte ${partIndex} de ${partTotal}`);
+  lines.push(greeting(nome, serviceCount));
+  lines.push("");
+  for (const block of blocks) {
+    lines.push(block);
     lines.push("");
   }
-  lines.push("Confira cada serviço e avise quando concluir. Obrigado.");
+  if (includeClosing) lines.push(CLOSING);
   return lines.join("\n").trim();
+}
+
+function urlLength(phone: string | null, text: string): number {
+  const digits = phone?.replace(/\D/g, "") || "5500000000000";
+  return whatsappLink(digits, text).length;
+}
+
+function chunkFits(
+  nome: string,
+  blocks: string[],
+  serviceCount: number,
+  phone: string | null,
+): boolean {
+  const asLast = renderPart(nome, blocks, 99, 99, true, serviceCount);
+  return urlLength(phone, asLast) <= WHATSAPP_URL_MAX_LENGTH;
 }
 
 export function buildConsolidatedMessage(
@@ -140,40 +165,36 @@ export function buildConsolidatedMessage(
   services: Service[],
   now: number,
   phone: string | null,
-): { text: string; omitted: number } {
+): { parts: MessagePart[] } {
   const ordered = [...services].sort(byDeadline);
-  const full = renderMessage(nome, ordered, now, 0);
-  if (ordered.length === 0) return { text: full, omitted: 0 };
-  if (!phone || whatsappLink(phone, full).length <= WHATSAPP_URL_MAX_LENGTH) {
-    return { text: full, omitted: 0 };
+  const serviceCount = ordered.length;
+  const blocks = ordered.map((service, index) =>
+    serviceBlock(service, index + 1, serviceCount, now),
+  );
+  const single = renderPart(nome, blocks, 1, 1, true, serviceCount);
+  if (serviceCount === 0 || urlLength(phone, single) <= WHATSAPP_URL_MAX_LENGTH) {
+    return { parts: [{ index: 1, total: 1, text: single }] };
   }
 
-  let best = 0;
-  let low = 0;
-  let high = ordered.length;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const text = renderMessage(nome, ordered.slice(0, mid), now, ordered.length - mid);
-    if (whatsappLink(phone, text).length <= WHATSAPP_URL_MAX_LENGTH) {
-      best = mid;
-      low = mid + 1;
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  for (const block of blocks) {
+    const trial = [...current, block];
+    if (current.length > 0 && !chunkFits(nome, trial, serviceCount, phone)) {
+      chunks.push(current);
+      current = [block];
     } else {
-      high = mid - 1;
+      current = trial;
     }
   }
+  if (current.length > 0) chunks.push(current);
 
-  if (best === 0) {
-    return {
-      text: [
-        `Olá, ${nome}. Há ${ordered.length} serviços em aberto, mas a lista não cabe numa mensagem de WhatsApp.`,
-        "Abra o painel Prazo em Campo para ver o código, o endereço, o prazo e a rota de cada um.",
-      ].join("\n\n"),
-      omitted: ordered.length,
-    };
-  }
-
+  const partTotal = chunks.length;
   return {
-    text: renderMessage(nome, ordered.slice(0, best), now, ordered.length - best),
-    omitted: ordered.length - best,
+    parts: chunks.map((chunk, index) => ({
+      index: index + 1,
+      total: partTotal,
+      text: renderPart(nome, chunk, index + 1, partTotal, index === partTotal - 1, serviceCount),
+    })),
   };
 }

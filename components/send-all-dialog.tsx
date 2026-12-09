@@ -54,8 +54,9 @@ export function SendAllDialog({
         <DialogHeader>
           <DialogTitle>Enviar serviços em aberto</DialogTitle>
           <DialogDescription>
-            Cada responsável recebe uma mensagem só, com os serviços que ainda não foram marcados
-            como feito. O nome do cliente fica de fora.
+            Cada responsável recebe todos os serviços em aberto, do mais urgente ao mais folgado.
+            Se a lista não couber num link só, ela vai em partes, sem cortar serviço. O nome do
+            cliente fica de fora.
           </DialogDescription>
         </DialogHeader>
 
@@ -66,51 +67,73 @@ export function SendAllDialog({
         ) : (
           <ul className="grid max-h-[min(24rem,60vh)] gap-2 overflow-y-auto pr-1">
             {rows.map(({ group, message }) => {
-              const sent = sentKeys.has(group.key);
-              const href = group.phone ? whatsappLink(group.phone, message.text) : null;
+              const partKey = (index: number) => `${group.key}:${index}`;
+              const allSent = message.parts.every((part) => sentKeys.has(partKey(part.index)));
               return (
                 <li key={group.key} className="rounded-lg border border-border px-3 py-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{group.nome}</p>
-                      <p className="text-xs text-muted-foreground">{pendingSummary(group)}</p>
-                      {group.phone ? (
-                        <p className="text-xs text-muted-foreground">{formatPhone(group.phone)}</p>
-                      ) : (
-                        <p className="text-xs text-amber-800">Sem telefone na planilha</p>
-                      )}
-                      {sent ? (
-                        <Badge variant="secondary" className="mt-1">
-                          Enviado nesta sessão
-                        </Badge>
-                      ) : null}
-                    </div>
-                    {href ? (
-                      <a
-                        className={buttonVariants({ size: "sm" })}
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`Enviar mensagem para ${group.nome}`}
-                        onClick={() => onSent(group.key)}
-                      >
-                        <MessageCircle data-icon="inline-start" />
-                        Enviar
-                      </a>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{group.nome}</p>
+                    <p className="text-xs text-muted-foreground">{pendingSummary(group)}</p>
+                    {group.phone ? (
+                      <p className="text-xs text-muted-foreground">{formatPhone(group.phone)}</p>
                     ) : (
-                      <Button type="button" size="sm" disabled>
-                        Enviar
-                      </Button>
+                      <p className="text-xs text-amber-800">Sem telefone na planilha</p>
                     )}
+                    {allSent ? (
+                      <Badge variant="secondary" className="mt-1">
+                        Enviado nesta sessão
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {message.parts.map((part) => {
+                      const label =
+                        message.parts.length === 1
+                          ? "Enviar"
+                          : `Enviar parte ${part.index} de ${part.total}`;
+                      const sent = sentKeys.has(partKey(part.index));
+                      return (
+                        <div key={part.index} className="flex flex-col items-start gap-1">
+                          {group.phone ? (
+                            <a
+                              className={buttonVariants({ size: "sm", className: "h-auto whitespace-normal text-left" })}
+                              href={whatsappLink(group.phone, part.text)}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`${label} para ${group.nome}`}
+                              onClick={() => onSent(partKey(part.index))}
+                            >
+                              <MessageCircle data-icon="inline-start" />
+                              {label}
+                            </a>
+                          ) : (
+                            <Button type="button" size="sm" disabled>
+                              {label}
+                            </Button>
+                          )}
+                          {sent && message.parts.length > 1 ? (
+                            <Badge variant="secondary">Parte {part.index} enviada</Badge>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                   <details className="mt-2">
                     <summary className="cursor-pointer text-xs font-medium">Ver mensagem</summary>
-                    <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-muted p-2 font-sans text-xs whitespace-pre-wrap">
-                      {message.text}
-                    </pre>
-                    {message.omitted > 0 ? (
+                    <div className="mt-2 grid gap-2">
+                      {message.parts.map((part) => (
+                        <pre
+                          key={part.index}
+                          className="max-h-40 overflow-auto rounded-lg bg-muted p-2 font-sans text-xs whitespace-pre-wrap"
+                        >
+                          {part.text}
+                        </pre>
+                      ))}
+                    </div>
+                    {message.parts.length > 1 ? (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        O link leva só o que cabe no WhatsApp. O restante continua nesta lista.
+                        São {message.parts.length} mensagens, na ordem. Cada parte leva serviços
+                        inteiros e nenhuma ficou de fora.
                       </p>
                     ) : null}
                   </details>
