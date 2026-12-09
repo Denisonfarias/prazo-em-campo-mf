@@ -5,17 +5,9 @@ import {
   mapsLink,
   matchAgent,
   normalizeName,
-  whatsappLink,
 } from "@/lib/domain";
 import type { PhoneEntry, Service } from "@/lib/types";
 import { isOpenWork } from "@/lib/workflow";
-
-/**
- * Ceiling for one wa.me URL on mobile browsers, after percent-encoding.
- * A longer list is split into several messages. A service is never cut in half
- * and never dropped; if one service alone exceeds the ceiling, that part stays whole.
- */
-export const WHATSAPP_URL_MAX_LENGTH = 1900;
 
 export type PendingGroup = {
   key: string;
@@ -109,12 +101,6 @@ function greeting(nome: string, count: number): string {
 
 const CLOSING = "Confira cada serviço e avise quando concluir. Obrigado.";
 
-export type MessagePart = {
-  index: number;
-  total: number;
-  text: string;
-};
-
 function serviceBlock(service: Service, index: number, total: number, now: number): string {
   return [
     `${index}/${total} · Código TdC: ${service.codigoTdc}`,
@@ -125,76 +111,18 @@ function serviceBlock(service: Service, index: number, total: number, now: numbe
   ].join("\n");
 }
 
-function renderPart(
-  nome: string,
-  blocks: string[],
-  partIndex: number,
-  partTotal: number,
-  includeClosing: boolean,
-  serviceCount: number,
-): string {
-  const lines: string[] = [];
-  if (partTotal > 1) lines.push(`Parte ${partIndex} de ${partTotal}`);
-  lines.push(greeting(nome, serviceCount));
-  lines.push("");
-  for (const block of blocks) {
-    lines.push(block);
-    lines.push("");
-  }
-  if (includeClosing) lines.push(CLOSING);
-  return lines.join("\n").trim();
-}
-
-function urlLength(phone: string | null, text: string): number {
-  const digits = phone?.replace(/\D/g, "") || "5500000000000";
-  return whatsappLink(digits, text).length;
-}
-
-function chunkFits(
-  nome: string,
-  blocks: string[],
-  serviceCount: number,
-  phone: string | null,
-): boolean {
-  const asLast = renderPart(nome, blocks, 99, 99, true, serviceCount);
-  return urlLength(phone, asLast) <= WHATSAPP_URL_MAX_LENGTH;
-}
-
 export function buildConsolidatedMessage(
   nome: string,
   services: Service[],
   now: number,
-  phone: string | null,
-): { parts: MessagePart[] } {
+): { text: string } {
   const ordered = [...services].sort(byDeadline);
-  const serviceCount = ordered.length;
-  const blocks = ordered.map((service, index) =>
-    serviceBlock(service, index + 1, serviceCount, now),
-  );
-  const single = renderPart(nome, blocks, 1, 1, true, serviceCount);
-  if (serviceCount === 0 || urlLength(phone, single) <= WHATSAPP_URL_MAX_LENGTH) {
-    return { parts: [{ index: 1, total: 1, text: single }] };
-  }
-
-  const chunks: string[][] = [];
-  let current: string[] = [];
-  for (const block of blocks) {
-    const trial = [...current, block];
-    if (current.length > 0 && !chunkFits(nome, trial, serviceCount, phone)) {
-      chunks.push(current);
-      current = [block];
-    } else {
-      current = trial;
-    }
-  }
-  if (current.length > 0) chunks.push(current);
-
-  const partTotal = chunks.length;
-  return {
-    parts: chunks.map((chunk, index) => ({
-      index: index + 1,
-      total: partTotal,
-      text: renderPart(nome, chunk, index + 1, partTotal, index === partTotal - 1, serviceCount),
-    })),
-  };
+  const total = ordered.length;
+  const lines = [greeting(nome, total), ""];
+  ordered.forEach((service, index) => {
+    lines.push(serviceBlock(service, index + 1, total, now));
+    lines.push("");
+  });
+  lines.push(CLOSING);
+  return { text: lines.join("\n").trim() };
 }
